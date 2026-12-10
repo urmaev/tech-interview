@@ -1,0 +1,6 @@
+spring:
+  application:
+    name: kotlin-app
+
+server:
+  port: 8081
