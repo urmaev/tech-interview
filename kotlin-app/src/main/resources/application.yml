@@ -2,7 +2,7 @@ spring:
   application:
     name: kotlin-app
   datasource:
-    url: jdbc:h2:mem:kotlinapp
+    url: jdbc:h2:mem:kotlinapp;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
   jpa:
     hibernate:
       ddl-auto: validate
