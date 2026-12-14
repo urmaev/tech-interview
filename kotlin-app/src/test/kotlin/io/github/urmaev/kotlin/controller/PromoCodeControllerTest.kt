@@ -9,7 +9,9 @@ import io.github.urmaev.kotlin.repository.entities.EventState
 import io.github.urmaev.kotlin.repository.entities.PromoCodeEntity
 import io.github.urmaev.kotlin.service.PromoCodeEventPublisher
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
+import org.mockito.BDDMockito.willThrow
 import org.mockito.Mockito.mockingDetails
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -18,6 +20,7 @@ import org.springframework.http.MediaType
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.time.Instant
 import java.util.UUID
@@ -30,6 +33,7 @@ import kotlin.test.assertTrue
 class PromoCodeControllerTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val facade: PromoCodeFacade,
+    @Autowired private val eventPublisher: PromoCodeEventPublisher,
     @Autowired private val promoCodeRepository: PromoCodeRepository,
     @Autowired private val activationRepository: PromoCodeActivationRepository,
 ) {
@@ -47,13 +51,31 @@ class PromoCodeControllerTest(
         activate(promo.code, clientId, "key-1").andExpect(status().isCreated)
 
         assertEquals(1, promoCodeRepository.findByCode(promo.code)!!.activatedCount)
+        assertEquals(EventState.PENDING, activationRepository.findByIdempotencyKey("key-1")!!.eventState)
+
+        mockMvc.perform(post("/outbox/promo-code-events/publish"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.processed").isNumber)
+
         val activation = activationRepository.findByIdempotencyKey("key-1")!!
         assertEquals(EventState.SENT, activation.eventState)
-
-        val (topic, key, payload) = mockingDetails(kafkaProducer).invocations.single().arguments
+        // Other tests' PENDING rows may be sent too, so pick the call for this client.
+        val (topic, _, payload) = mockingDetails(kafkaProducer).invocations
+            .single { it.arguments[1] == clientId.toString() }.arguments
         assertEquals(PromoCodeEventPublisher.TOPIC, topic)
-        assertEquals(clientId.toString(), key)
         assertTrue((payload as String).contains(activation.id.toString()))
+    }
+
+    @Test
+    fun `event is marked UNSUCCESSFUL after max failed attempts`() {
+        val activation = facade.activate(createPromoCode().code, "key-8", eligibleClient())
+        willThrow(RuntimeException("Kafka is down")).given(kafkaProducer).send(anyString(), anyString(), anyString())
+
+        repeat(PromoCodeEventPublisher.MAX_ATTEMPTS) { eventPublisher.publishPending() }
+
+        val entity = activationRepository.findById(activation.id).orElseThrow()
+        assertEquals(EventState.UNSUCCESSFUL, entity.eventState)
+        assertEquals(PromoCodeEventPublisher.MAX_ATTEMPTS, entity.eventAttempts)
     }
 
     @Test

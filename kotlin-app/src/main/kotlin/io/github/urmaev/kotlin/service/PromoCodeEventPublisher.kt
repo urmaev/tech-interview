@@ -3,17 +3,22 @@ package io.github.urmaev.kotlin.service
 import io.github.urmaev.kotlin.client.KafkaProducer
 import io.github.urmaev.kotlin.repository.PromoCodeActivationRepository
 import io.github.urmaev.kotlin.repository.entities.EventState
+import io.github.urmaev.kotlin.repository.entities.PromoCodeActivationEntity
 import io.github.urmaev.kotlin.service.model.PromoCodeActivated
-import io.github.urmaev.kotlin.service.model.PromoCodeActivation
 import org.slf4j.LoggerFactory
-import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.json.JsonMapper
-import java.time.Instant
 
-// The activation is saved as PENDING first, so the event is not lost if Kafka is down:
-// resendPending() picks it up later. Delivery is at-least-once, so the consumer
-// must deduplicate by activationId.
+/**
+ * Sends PromoCodeActivated events using a transactional outbox.
+ *
+ * The activation is saved as PENDING in the same transaction as the counter update.
+ * Events are sent only here, when an external scheduler calls
+ * `POST /outbox/promo-code-events/publish` (see [io.github.urmaev.kotlin.controller.OutboxController]).
+ * Delivery is at-least-once (a crash after send but before commit resends),
+ * so the consumer must deduplicate by `activationId`.
+ */
 @Component
 class PromoCodeEventPublisher(
     private val kafkaProducer: KafkaProducer,
@@ -22,30 +27,36 @@ class PromoCodeEventPublisher(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    fun publish(activation: PromoCodeActivation) {
+    /**
+     * Sends a batch of PENDING events. A failed send increments `eventAttempts`;
+     * after [MAX_ATTEMPTS] the row becomes UNSUCCESSFUL.
+     *
+     * @return number of rows processed
+     */
+    @Transactional
+    fun publishPending(): Int {
+        val batch = activationRepository.findTop100ByEventStateOrderByActivatedAt(EventState.PENDING)
+        batch.forEach(::send)
+        return batch.size
+    }
+
+    /** Sends one event. State changes are saved on commit (dirty checking). */
+    private fun send(activation: PromoCodeActivationEntity) {
         val event = PromoCodeActivated(activation.id, activation.promoCodeId, activation.clientId, activation.activatedAt)
         try {
             kafkaProducer.send(TOPIC, activation.clientId.toString(), jsonMapper.writeValueAsString(event))
-            markSent(activation)
+            activation.eventState = EventState.SENT
         } catch (e: Exception) {
-            log.warn("Failed to send event for activation {}, will retry", activation.id, e)
+            activation.eventAttempts++
+            if (activation.eventAttempts >= MAX_ATTEMPTS) {
+                activation.eventState = EventState.UNSUCCESSFUL
+            }
+            log.warn("Failed to send event for activation {}, attempt {}", activation.id, activation.eventAttempts, e)
         }
-    }
-
-    @Scheduled(fixedDelay = 30_000)
-    fun resendPending() {
-        activationRepository
-            .findByEventStateAndActivatedAtBefore(EventState.PENDING, Instant.now().minusSeconds(30))
-            .forEach { publish(it.toModel()) }
-    }
-
-    private fun markSent(activation: PromoCodeActivation) {
-        val entity = activationRepository.findById(activation.id).orElseThrow()
-        entity.eventState = EventState.SENT
-        activationRepository.save(entity)
     }
 
     companion object {
         const val TOPIC = "promo-code-activated"
+        const val MAX_ATTEMPTS = 5
     }
 }

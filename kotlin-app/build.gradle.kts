@@ -27,6 +27,7 @@ dependencies {
     runtimeOnly("com.h2database:h2")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("tools.jackson.module:jackson-module-kotlin")
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0")
 
     developmentOnly("org.springframework.boot:spring-boot-devtools")
 

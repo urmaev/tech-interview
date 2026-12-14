@@ -10,20 +10,29 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import java.util.UUID
 
+/** Promo code reads and the transactional part of the activation. */
 @Service
 class PromoCodeService(
     private val promoCodeRepository: PromoCodeRepository,
     private val activationRepository: PromoCodeActivationRepository,
 ) {
 
+    /** Promo code by its code, or null. */
     fun findByCode(code: String): PromoCode? = promoCodeRepository.findByCode(code)?.toModel()
 
+    /** Activation created by an earlier request with [idempotencyKey], or null. */
     fun findActivation(idempotencyKey: String): PromoCodeActivation? =
         activationRepository.findByIdempotencyKey(idempotencyKey)?.toModel()
 
-    // Rules are checked and the counter incremented in one transaction.
-    // A parallel activation of the same code fails on commit (@Version) and is retried by the facade.
-    // UNIQUE (promo_code_id, client_id) and UNIQUE (idempotency_key) back this up at the DB level.
+    /**
+     * Checks the limit and per-client uniqueness, increments the counter and saves the activation
+     * with a PENDING event, all in one transaction.
+     *
+     * A parallel activation of the same code fails on commit (`@Version`) and is retried by the facade.
+     * `UNIQUE (promo_code_id, client_id)` and `UNIQUE (idempotency_key)` back this up at the DB level.
+     *
+     * @throws ActivationRejectedException if the limit is reached or the client already activated the code
+     */
     @Transactional
     fun activate(promoCodeId: UUID, clientId: UUID, idempotencyKey: String): PromoCodeActivation {
         val promoCode = promoCodeRepository.findById(promoCodeId).orElseThrow()

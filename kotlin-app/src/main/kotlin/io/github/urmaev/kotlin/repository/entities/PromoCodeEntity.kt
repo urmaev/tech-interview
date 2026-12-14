@@ -7,6 +7,11 @@ import jakarta.persistence.Version
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Row of `promo_code`.
+ *
+ * @property version optimistic lock: concurrent activations of one code (from any instance) conflict on commit
+ */
 @Entity
 @Table(name = "promo_code")
 class PromoCodeEntity(
@@ -16,6 +21,5 @@ class PromoCodeEntity(
     val maxActivations: Int,
     var activatedCount: Int,
     val validUntil: Instant,
-    // Optimistic lock: concurrent activations of one code (from any instance) conflict on commit.
     @Version var version: Long = 0,
 )

@@ -4,6 +4,7 @@ import io.github.urmaev.kotlin.service.model.PromoCodeActivation
 import java.time.Instant
 import java.util.UUID
 
+/** Successful (or repeated idempotent) promo code activation. */
 data class PromoCodeActivationResponse(
     val id: UUID,
     val promoCodeId: UUID,
@@ -11,4 +12,5 @@ data class PromoCodeActivationResponse(
     val activatedAt: Instant,
 )
 
+/** Maps the service model to the API response. */
 fun PromoCodeActivation.toResponse() = PromoCodeActivationResponse(id, promoCodeId, clientId, activatedAt)

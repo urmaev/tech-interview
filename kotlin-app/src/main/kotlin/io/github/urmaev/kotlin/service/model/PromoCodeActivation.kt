@@ -4,6 +4,7 @@ import io.github.urmaev.kotlin.repository.entities.EventState
 import java.time.Instant
 import java.util.UUID
 
+/** Activation of a promo code by a client. */
 data class PromoCodeActivation(
     val id: UUID,
     val promoCodeId: UUID,
@@ -11,4 +12,5 @@ data class PromoCodeActivation(
     val idempotencyKey: String,
     val activatedAt: Instant,
     val eventState: EventState,
+    val eventAttempts: Int,
 )

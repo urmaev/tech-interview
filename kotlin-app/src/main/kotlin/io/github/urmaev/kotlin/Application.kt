@@ -3,11 +3,14 @@ package io.github.urmaev.kotlin
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.runApplication
 import org.springframework.resilience.annotation.EnableResilientMethods
-import org.springframework.scheduling.annotation.EnableScheduling
 
+/**
+ * Promo code activation service.
+ *
+ * [EnableResilientMethods] turns on [org.springframework.resilience.annotation.Retryable].
+ */
 @SpringBootApplication
-@EnableResilientMethods // turns on @Retryable
-@EnableScheduling
+@EnableResilientMethods
 class Application
 
 fun main(args: Array<String>) {
