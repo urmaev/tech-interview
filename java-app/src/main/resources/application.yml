@@ -1,6 +1,11 @@
 spring:
   application:
     name: java-app
+  datasource:
+    url: jdbc:h2:mem:javaapp;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
+  jpa:
+    hibernate:
+      ddl-auto: validate
 
 server:
   port: 8080
